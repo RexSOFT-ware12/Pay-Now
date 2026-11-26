@@ -1,7 +1,8 @@
 const express=require("express"),crypto=require("crypto"),axios=require("axios");
 const cfg=require("./config"),{Payment,Event,Subscription}=require("./models"),paystack=require("./paystack");
 const {safeEqual,verifyPaystack,signForward}=require("./security");
-const {resolveApp,fallbackSubscriptionApp}=require("./routing");
+const {resolveApp,fallbackSubscriptionApp,parseMeta}=require("./routing");
+const resolveMeta=(d)=>({...parseMeta(d?.transaction?.metadata),...parseMeta(d?.metadata)});
 const router=express.Router();
 function internal(req,res,next){if(!safeEqual(req.get("x-fabric-pay-key"),cfg.internalSecret))return res.status(401).json({error:"Unauthorized"});next();}
 function admin(req,res,next){if(!safeEqual(req.get("x-admin-key"),cfg.adminKey))return res.status(401).json({error:"Unauthorized"});next();}
@@ -55,6 +56,13 @@ router.post("/webhooks/paystack",async(req,res,next)=>{
   if(!app&&data.subscription?.subscription_code){const s=await Subscription.findOne({subscriptionCode:data.subscription.subscription_code});app=s?.app||null;}
   if(!app)app=fallbackSubscriptionApp(event,cfg.apps);
   // Store every event even if app cannot be identified (operations can replay after mapping).
+  // Record every successful charge under its application, even when the app created the payment itself
+  // (the hospital website starts its own Paystack transactions) so the gateway ledger shows who it belongs to.
+  if(app&&event==="charge.success"&&ref){
+   const m=resolveMeta(data);
+   await Payment.findOneAndUpdate({reference:ref},{$set:{status:"success",paidAt:data.paid_at?new Date(data.paid_at):new Date(),lastEvent:event,app},
+    $setOnInsert:{reference:ref,userId:m.userId?String(m.userId):undefined,email:data.customer?.email,amount:data.amount,currency:data.currency,metadata:m}},{upsert:true});
+  }
   const eventId=crypto.createHash("sha256").update(raw).digest("hex");
   const saved=await Event.findOneAndUpdate({eventId},{$setOnInsert:{eventId,event,reference:ref,app,payload,status:app?"queued":"unrouted"}},{upsert:true,new:true});
   res.status(200).json({received:true,eventId:saved.eventId});
@@ -63,7 +71,10 @@ router.post("/webhooks/paystack",async(req,res,next)=>{
 });
 async function deliver(id){
  const ev=await Event.findById(id);if(!ev||ev.status==="delivered")return;
- const a=cfg.apps[ev.app];if(!a?.eventUrl||!a.eventSecret){ev.status="unrouted";ev.lastError="No target configured";await ev.save();return;}
+ const a=cfg.apps[ev.app];
+ // An application with no event URL is "record only": the payment is stored under its name, nothing is forwarded.
+ if(a&&!a.eventUrl&&!a.eventSecret){ev.status="recorded";ev.lastError="";await ev.save();await applySubscriptionEvent(ev);return;}
+ if(!a?.eventUrl||!a.eventSecret){ev.status="unrouted";ev.lastError="No target configured";await ev.save();return;}
  const body=Buffer.from(JSON.stringify({event:ev.event,payload:ev.payload,reference:ev.reference,source:"paystack",eventId:ev.eventId,application:ev.app}));
  try{await axios.post(a.eventUrl,body,{timeout:15000,headers:{"Content-Type":"application/json","X-Fabric-Pay-Signature":signForward(body,a.eventSecret),"X-Fabric-Pay-Event-Id":ev.eventId}});
  ev.status="delivered";ev.deliveredAt=new Date();ev.attempts+=1;ev.lastError="";await ev.save();await applySubscriptionEvent(ev);
@@ -90,5 +101,5 @@ router.post("/v1/admin/plans",admin,async(req,res,next)=>{try{const {name,amount
 router.get("/v1/admin/plans",admin,async(req,res,next)=>{try{res.json(await paystack.listPlans());}catch(e){next(e);}});
 router.get("/v1/subscriptions/:app/:userId",internal,async(req,res,next)=>{try{res.json(await Subscription.find({app:req.params.app,userId:req.params.userId}).sort({createdAt:-1}));}catch(e){next(e);}});
 router.post("/v1/subscriptions/:app/:code/manage-link",internal,async(req,res,next)=>{try{const s=await Subscription.findOne({app:req.params.app,subscriptionCode:req.params.code});if(!s)return res.status(404).json({error:"Subscription not found"});res.json({url:await paystack.manageLink(req.params.code)});}catch(e){next(e);}});
-router.get("/v1/admin/metrics",admin,async(req,res,next)=>{try{const [payments,events,subs]=await Promise.all([Payment.countDocuments(),Event.countDocuments(),Subscription.countDocuments()]);res.json({payments,events,subscriptions:subs,failedEvents:await Event.countDocuments({status:"failed"}),unroutedEvents:await Event.countDocuments({status:"unrouted"})});}catch(e){next(e);}});
+router.get("/v1/admin/metrics",admin,async(req,res,next)=>{try{const [payments,events,subs]=await Promise.all([Payment.countDocuments(),Event.countDocuments(),Subscription.countDocuments()]);const byApp=await Payment.aggregate([{$match:{status:"success"}},{$group:{_id:"$app",count:{$sum:1},amount:{$sum:"$amount"}}}]);res.json({payments,events,subscriptions:subs,successfulByApp:byApp,failedEvents:await Event.countDocuments({status:"failed"}),unroutedEvents:await Event.countDocuments({status:"unrouted"})});}catch(e){next(e);}});
 module.exports={router,deliver};

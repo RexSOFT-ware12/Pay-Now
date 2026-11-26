@@ -4,6 +4,7 @@ const { resolveApp, fallbackSubscriptionApp } = require("./src/routing");
 const apps = {
   style: { planCodes: ["PLN_prem", "PLN_starter", "PLN_growth"] },
   qwesi: { planCodes: [] },
+  hospital: { planCodes: [] },
 };
 const r = (data, event = "charge.success") => resolveApp({ event, data }, apps).app;
 
@@ -43,4 +44,15 @@ test("invoice/subscription fallback only when a single app sells subscriptions",
   assert.equal(fallbackSubscriptionApp("invoice.payment_failed", apps), "style");
   assert.equal(fallbackSubscriptionApp("charge.success", apps), null);
   assert.equal(fallbackSubscriptionApp("invoice.payment_failed", { a: { planCodes: ["x"] }, b: { planCodes: ["y"] } }), null);
+});
+
+test("hospital website payments are routed to hospital", () => {
+  assert.equal(r({ metadata: { application: "hospital" } }), "hospital");
+  assert.equal(r({ metadata: { paygId: "doctor-virtual-consultation", doctorId: "d1", userRole: "patient", patientId: "P1", itemType: "doctor_consultation" } }), "hospital");
+  assert.equal(r({ metadata: { invoiceId: "i1", itemType: "invoice" } }), "hospital");
+  assert.equal(r({ metadata: { planId: "basic", planName: "Basic" } }), "hospital");
+});
+test("hospital shape never steals Qwesi credits or Style orders", () => {
+  assert.equal(r({ metadata: { creditPurchase: true, planId: "x" } }), "qwesi");
+  assert.equal(r({ metadata: { orderId: "a".repeat(24), product: "digital_order", planId: "x" } }), "style");
 });

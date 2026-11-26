@@ -4,7 +4,12 @@ const apps = {
   style: { callback: process.env.STYLE_CALLBACK_URL, eventUrl: process.env.STYLE_EVENT_URL,
     eventSecret: process.env.STYLE_EVENT_SECRET, planCodes: list(process.env.STYLE_PLAN_CODES) },
   qwesi: { callback: process.env.QWESI_CALLBACK_URL, eventUrl: process.env.QWESI_EVENT_URL,
-    eventSecret: process.env.QWESI_EVENT_SECRET, planCodes: list(process.env.QWESI_PLAN_CODES) }
+    eventSecret: process.env.QWESI_EVENT_SECRET, planCodes: list(process.env.QWESI_PLAN_CODES) },
+  // The Qwesi Hospital website (consultations, subscriptions, invoices). Separate from `qwesi` (the WhatsApp/credits backend)
+  // so its payments are recorded under its own name. eventUrl/eventSecret are optional: without them payments are
+  // recorded in the gateway ("recorded") and nothing is forwarded.
+  hospital: { callback: process.env.HOSPITAL_CALLBACK_URL, eventUrl: process.env.HOSPITAL_EVENT_URL,
+    eventSecret: process.env.HOSPITAL_EVENT_SECRET, planCodes: list(process.env.HOSPITAL_PLAN_CODES) }
 };
 module.exports={port:Number(process.env.PORT||8088),publicBaseUrl:process.env.PUBLIC_BASE_URL,
  mongoUri:process.env.MONGODB_URI,paystackSecret:process.env.PAYSTACK_SECRET_KEY,

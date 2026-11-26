@@ -1,6 +1,6 @@
 "use strict";
 /**
- * Decides which application (style | qwesi) a Paystack event belongs to.
+ * Decides which application (style | qwesi | hospital) a Paystack event belongs to.
  * Pure functions, no database, so they are easy to test.
  *
  * Order used by the webhook:
@@ -40,6 +40,14 @@ function looksLikeQwesi(m) {
     m.platform === "facebook"
   );
 }
+// What the hospital website puts in metadata when it creates a Paystack payment (paygId, planId, invoiceId, itemType...).
+function looksLikeHospital(m) {
+  return (
+    ["doctor_consultation", "payg", "subscription", "invoice"].includes(m.itemType) ||
+    Boolean(m.paygId) || Boolean(m.invoiceId) || Boolean(m.planId) ||
+    (typeof m.userRole === "string" && Boolean(m.patientId))
+  );
+}
 function looksLikeStyle(m) {
   return (
     Boolean(m.orderId) ||
@@ -65,7 +73,8 @@ function resolveApp(payload, apps) {
   }
 
   // 3. metadata shape
-  const q = looksLikeQwesi(meta), s = looksLikeStyle(meta);
+  const q = looksLikeQwesi(meta), s = looksLikeStyle(meta), h = looksLikeHospital(meta);
+  if (h && !q && !s && apps.hospital) return { app: "hospital", via: "metadata-shape" };
   if (q && !s && apps.qwesi) return { app: "qwesi", via: "metadata-shape" };
   if (s && !q && apps.style) return { app: "style", via: "metadata-shape" };
 
