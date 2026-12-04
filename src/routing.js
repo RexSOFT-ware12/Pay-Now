@@ -1,6 +1,6 @@
 "use strict";
 /**
- * Decides which application (style | qwesi | hospital) a Paystack event belongs to.
+ * Decides which application (style | qwesi | hospital | autodesk) a Paystack event belongs to.
  * Pure functions, no database, so they are easy to test.
  *
  * Order used by the webhook:
@@ -48,6 +48,15 @@ function looksLikeHospital(m) {
     (typeof m.userRole === "string" && Boolean(m.patientId))
   );
 }
+// What AutoDesk (bulk collections dashboard) puts in metadata: source "bulk-debit" on every charge,
+// "bulk-debit-card-signup" / purpose "save-card" on the small card-saving payment.
+function looksLikeAutodesk(m) {
+  return (
+    m.source === "bulk-debit" ||
+    m.source === "bulk-debit-card-signup" ||
+    m.purpose === "save-card"
+  );
+}
 function looksLikeStyle(m) {
   return (
     Boolean(m.orderId) ||
@@ -73,7 +82,8 @@ function resolveApp(payload, apps) {
   }
 
   // 3. metadata shape
-  const q = looksLikeQwesi(meta), s = looksLikeStyle(meta), h = looksLikeHospital(meta);
+  const q = looksLikeQwesi(meta), s = looksLikeStyle(meta), h = looksLikeHospital(meta), a = looksLikeAutodesk(meta);
+  if (a && !q && !s && !h && apps.autodesk) return { app: "autodesk", via: "metadata-shape" };
   if (h && !q && !s && apps.hospital) return { app: "hospital", via: "metadata-shape" };
   if (q && !s && apps.qwesi) return { app: "qwesi", via: "metadata-shape" };
   if (s && !q && apps.style) return { app: "style", via: "metadata-shape" };

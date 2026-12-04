@@ -5,6 +5,7 @@ const apps = {
   style: { planCodes: ["PLN_prem", "PLN_starter", "PLN_growth"] },
   qwesi: { planCodes: [] },
   hospital: { planCodes: [] },
+  autodesk: { planCodes: [] },
 };
 const r = (data, event = "charge.success") => resolveApp({ event, data }, apps).app;
 
@@ -55,4 +56,23 @@ test("hospital website payments are routed to hospital", () => {
 test("hospital shape never steals Qwesi credits or Style orders", () => {
   assert.equal(r({ metadata: { creditPurchase: true, planId: "x" } }), "qwesi");
   assert.equal(r({ metadata: { orderId: "a".repeat(24), product: "digital_order", planId: "x" } }), "style");
+});
+
+test("AutoDesk collections are routed to autodesk", () => {
+  assert.equal(r({ metadata: { application: "autodesk" } }), "autodesk");
+  // charges sent before AutoDesk added the tag
+  assert.equal(r({ metadata: { source: "bulk-debit", batch_id: 1, phone: "0241234567", name: "Ama" } }), "autodesk");
+  assert.equal(r({ metadata: { source: "bulk-debit", batch_id: 2, phone: "0241234567", name: "", method: "card" } }), "autodesk");
+  assert.equal(r({ metadata: { purpose: "save-card", source: "bulk-debit-card-signup", phone: "0241234567" } }), "autodesk");
+  assert.equal(r({ metadata: JSON.stringify({ source: "bulk-debit", batch_id: 3 }) }), "autodesk");
+});
+test("AutoDesk shape never steals other apps' payments", () => {
+  assert.equal(r({ metadata: { type: "admin_payment_link", source: "dashboard" } }), "qwesi");
+  // if a payment also looks like an existing app, the existing app keeps it
+  assert.equal(r({ metadata: { source: "bulk-debit", creditPurchase: true } }), "qwesi");
+  assert.equal(r({ metadata: { source: "bulk-debit", orderId: "a".repeat(24) } }), "style");
+  assert.equal(r({ metadata: { source: "bulk-debit", invoiceId: "i1" } }), "hospital");
+  assert.equal(r({ metadata: { source: "bulk-debit" } }, "charge.success"), "autodesk");
+  assert.equal(resolveApp({ event: "charge.success", data: { metadata: { source: "bulk-debit" } } },
+    { style: { planCodes: [] } }).app, null);   // no autodesk app configured -> unrouted, not misrouted
 });

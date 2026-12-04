@@ -5,7 +5,7 @@ Standalone Node.js service for Paystack transactions/subscriptions, webhook vali
 ## Important design
 - One Paystack webhook endpoint per **Paystack integration**: `POST /webhooks/paystack`.
 - Paystack's callback is a browser redirect only; webhook/verification is authoritative.
-- Apps are allowlisted (`style`, `qwesi`, `hospital`) and plan codes are allowlisted per app.
+- Apps are allowlisted (`style`, `qwesi`, `hospital`, `autodesk`) and plan codes are allowlisted per app.
 - Each received webhook is persisted with a SHA-256 idempotency key before async forwarding.
 - App delivery is signed with HMAC-SHA256 in `X-Fabric-Pay-Signature`; target app must validate it.
 - Failed deliveries are retried; admin can inspect/replay.
